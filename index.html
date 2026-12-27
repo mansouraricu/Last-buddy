@@ -224,46 +224,61 @@
     setMood('thinking', 'أفكر...');
     replyBox.textContent = '...';
 
-    try {
-      const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey
-        },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
-          contents: [{ parts: [{ text }] }],
-          generationConfig: { responseMimeType: 'application/json' }
-        })
-      });
+    const models = [
+      'gemini-2.5-flash',
+      'gemini-2.0-flash',
+      'gemini-1.5-flash'
+    ];
 
-      if (!res.ok) {
-        const errBody = await res.text();
-        throw new Error(`HTTP ${res.status}: ${errBody.slice(0, 150)}`);
-      }
+    let lastError = '';
 
-      const data = await res.json();
-      const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-      
-      let parsed;
+    for (const model of models) {
       try {
-        parsed = JSON.parse(raw);
-      } catch {
-        parsed = { emotion: 'idle', reply: raw || 'لم أفهم الرد جيدًا.' };
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey
+          },
+          body: JSON.stringify({
+            system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+            contents: [{ parts: [{ text }] }],
+            generationConfig: { responseMimeType: 'application/json' }
+          })
+        });
+
+        if (!res.ok) {
+          const errBody = await res.text();
+          lastError = `${model} -> HTTP ${res.status}: ${errBody.slice(0, 140)}`;
+          if (res.status === 404) continue;
+          throw new Error(lastError);
+        }
+
+        const data = await res.json();
+        const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+
+        let parsed;
+        try {
+          parsed = JSON.parse(raw);
+        } catch {
+          parsed = { emotion: 'idle', reply: raw || 'لم أفهم الرد جيدًا.' };
+        }
+
+        userInput.value = '';
+        setMood(parsed.emotion || 'happy', `جاهز (${model})`);
+        replyBox.textContent = parsed.reply;
+        speak(parsed.reply);
+
+        setTimeout(() => setMood('idle', 'جاهز'), 4500);
+        return;
+      } catch (err) {
+        lastError = err?.message || String(err);
       }
-
-      userInput.value = '';
-      setMood(parsed.emotion || 'happy', 'جاهز');
-      replyBox.textContent = parsed.reply;
-      speak(parsed.reply);
-
-      setTimeout(() => setMood('idle', 'جاهز'), 4500);
-    } catch (err) {
-      setMood('alert', 'خطأ');
-      replyBox.textContent = 'سبب الخطأ: ' + (err?.message || err);
     }
+
+    setMood('alert', 'خطأ 404');
+    replyBox.textContent = 'سبب الخطأ: ' + lastError;
   }
 
   let recognition;
