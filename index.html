@@ -18,8 +18,6 @@
     padding: 20px;
     overflow: hidden;
   }
-
-  /* شريط الإعدادات العلوي */
   .top-bar {
     width: 100%;
     display: flex;
@@ -36,8 +34,6 @@
     border-radius: 10px;
     font-size: 13px;
   }
-
-  /* وجه الروبوت */
   .face {
     display: flex;
     flex-direction: column;
@@ -64,44 +60,21 @@
     0%, 94%, 100% { transform: scaleY(1); }
     97% { transform: scaleY(0.1); }
   }
-
-  /* حالات التعبيرات */
-  .listening .eye {
-    background: #a855f7;
-    box-shadow: 0 0 35px rgba(168, 85, 247, 0.7);
-    transform: scale(1.1);
-  }
-  .thinking .eye {
-    background: #f59e0b;
-    box-shadow: 0 0 35px rgba(245, 158, 11, 0.6);
-    height: 50px;
-    transform: translateY(-10px);
-    animation: pulse 0.9s infinite alternate;
-  }
+  .listening .eye { background: #a855f7; box-shadow: 0 0 35px rgba(168, 85, 247, 0.7); transform: scale(1.1); }
+  .thinking .eye { background: #f59e0b; box-shadow: 0 0 35px rgba(245, 158, 11, 0.6); height: 50px; transform: translateY(-10px); animation: pulse 0.9s infinite alternate; }
   @keyframes pulse { from { opacity: 0.6; } to { opacity: 1; } }
-  .happy .eye {
-    background: #22c55e;
-    box-shadow: 0 0 35px rgba(34, 197, 94, 0.7);
-    height: 45px;
-    border-radius: 40px 40px 10px 10px;
-  }
-  .alert .eye {
-    background: #ef4444;
-    box-shadow: 0 0 35px rgba(239, 68, 68, 0.7);
-    transform: scaleY(0.75) rotate(8deg);
-  }
-
+  .happy .eye { background: #22c55e; box-shadow: 0 0 35px rgba(34, 197, 94, 0.7); height: 45px; border-radius: 40px 40px 10px 10px; }
+  .alert .eye { background: #ef4444; box-shadow: 0 0 35px rgba(239, 68, 68, 0.7); transform: scaleY(0.75) rotate(8deg); }
   .reply-box {
-    max-width: 92%;
+    max-width: 95%;
     text-align: center;
-    font-size: 18px;
+    font-size: 16px;
     line-height: 1.5;
     color: #e2e8f0;
     min-height: 54px;
     padding: 0 10px;
+    word-break: break-word;
   }
-
-  /* شريط التحكم السفلي */
   .controls {
     width: 100%;
     display: flex;
@@ -132,8 +105,6 @@
   .mic-btn { background: #6366f1; }
   .mic-btn.active { background: #ef4444; }
   .send-btn { background: #0284c7; }
-
-  /* نافذة الإعدادات */
   .modal {
     position: fixed;
     inset: 0;
@@ -196,7 +167,7 @@
 <div class="modal" id="settingsModal">
   <div class="modal-card">
     <h3>إعداد مفتاح Gemini API</h3>
-    <input type="password" id="apiKeyInput" placeholder="AIzaSy...">
+    <input type="password" id="apiKeyInput" placeholder="الصق المفتاح هنا...">
     <button onclick="saveKey()">حفظ وإغلاق</button>
   </div>
 </div>
@@ -231,7 +202,6 @@
     setTimeout(() => setMood('idle', 'جاهز'), 1500);
   }
 
-  // نطق الرد بالصوت
   function speak(text) {
     if (!('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
@@ -241,35 +211,39 @@
     window.speechSynthesis.speak(u);
   }
 
-  // إرسال الرسالة مع تعافٍ تلقائي من الأخطاء (Retry + Fallback)
-  async function sendMsg(retryCount = 0) {
+  async function sendMsg() {
     const text = userInput.value.trim();
     if (!text) return;
 
-    const apiKey = localStorage.getItem('gemini_api_key');
+    const apiKey = (localStorage.getItem('gemini_api_key') || '').trim();
     if (!apiKey) {
       openSettings();
       return;
     }
 
-    if (retryCount === 0) {
-      setMood('thinking', 'أفكر...');
-      replyBox.textContent = '...';
-    }
+    setMood('thinking', 'أفكر...');
+    replyBox.textContent = '...';
 
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+      const url = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
       const res = await fetch(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
         body: JSON.stringify({
           system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
           contents: [{ parts: [{ text }] }],
-          generationConfig: { responseMimeType: "application/json" }
+          generationConfig: { responseMimeType: 'application/json' }
         })
       });
 
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const errBody = await res.text();
+        throw new Error(`HTTP ${res.status}: ${errBody.slice(0, 150)}`);
+      }
+
       const data = await res.json();
       const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
       
@@ -277,7 +251,6 @@
       try {
         parsed = JSON.parse(raw);
       } catch {
-        // تعافٍ تلقائي إذا لم يرجع JSON صافيًا
         parsed = { emotion: 'idle', reply: raw || 'لم أفهم الرد جيدًا.' };
       }
 
@@ -288,18 +261,11 @@
 
       setTimeout(() => setMood('idle', 'جاهز'), 4500);
     } catch (err) {
-      if (retryCount < 1) {
-        statusText.textContent = 'إعادة محاولة تلقائية...';
-        setTimeout(() => sendMsg(retryCount + 1), 1500);
-      } else {
-        setMood('alert', 'خلل مؤقت');
-        replyBox.textContent = 'تعذر الاتصال. تحقق من الإنترنت أو مفتاح API.';
-        setTimeout(() => setMood('idle', 'جاهز'), 4000);
-      }
+      setMood('alert', 'خطأ');
+      replyBox.textContent = 'سبب الخطأ: ' + (err?.message || err);
     }
   }
 
-  // الميكروفون (تحويل الكلام إلى نص)
   let recognition;
   if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -325,7 +291,7 @@
 
   function toggleMic() {
     if (!recognition) {
-      alert('متصفحك لا يدعم الميكروفون هنا. جرّب فتحه عبر HTTPS أو استخدام Chrome.');
+      alert('متصفحك لا يدعم الميكروفون هنا. جرّب Chrome.');
       return;
     }
     recognition.start();
