@@ -181,6 +181,8 @@
   const modal = document.getElementById('settingsModal');
   const apiKeyInput = document.getElementById('apiKeyInput');
 
+  let cachedModel = localStorage.getItem('gemini_resolved_model') || '';
+
   const SYSTEM_PROMPT = `أنت رفيق مكتبي ذكي ولطيف.
 رد دائمًا باللغة العربية وباختصار شديد (جملة أو جملتين كحد أقصى).
 يجب أن يكون ردك بصيغة JSON فقط بدون أي نص إضافي أو علامات markdown:
@@ -197,6 +199,8 @@
   }
   function saveKey() {
     localStorage.setItem('gemini_api_key', apiKeyInput.value.trim());
+    localStorage.removeItem('gemini_resolved_model');
+    cachedModel = '';
     modal.style.display = 'none';
     setMood('happy', 'تم حفظ المفتاح');
     setTimeout(() => setMood('idle', 'جاهز'), 1500);
@@ -209,6 +213,43 @@
     u.lang = 'ar-SA';
     u.rate = 1.0;
     window.speechSynthesis.speak(u);
+  }
+
+  async function resolveModel(apiKey) {
+    if (cachedModel) return cachedModel;
+
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
+      headers: { 'x-goog-api-key': apiKey }
+    });
+
+    if (!res.ok) {
+      const body = await res.text();
+      throw new Error(`ListModels HTTP ${res.status}: ${body.slice(0, 140)}`);
+    }
+
+    const data = await res.json();
+    const models = (data.models || [])
+      .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+      .map(m => m.name.replace(/^models\//, ''));
+
+    const preferred = [
+      'gemini-2.5-flash',
+      'gemini-2.0-flash',
+      'gemini-flash-latest'
+    ];
+
+    const chosen =
+      preferred.find(p => models.includes(p)) ||
+      models.find(name => name.includes('flash')) ||
+      models[0];
+
+    if (!chosen) {
+      throw new Error('لا يوجد موديل يدعم generateContent لهذا المفتاح.');
+    }
+
+    cachedModel = chosen;
+    localStorage.setItem('gemini_resolved_model', chosen);
+    return chosen;
   }
 
   async function sendMsg() {
@@ -224,18 +265,29 @@
     setMood('thinking', 'أفكر...');
     replyBox.textContent = '...';
 
-    const models = [
-      'gemini-2.5-flash',
-      'gemini-2.0-flash',
-      'gemini-1.5-flash'
-    ];
+    try {
+      let model = await resolveModel(apiKey);
+      let url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
 
-    let lastError = '';
+      let res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey
+        },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents: [{ parts: [{ text }] }],
+          generationConfig: { responseMimeType: 'application/json' }
+        })
+      });
 
-    for (const model of models) {
-      try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
-        const res = await fetch(url, {
+      if (res.status === 404) {
+        localStorage.removeItem('gemini_resolved_model');
+        cachedModel = '';
+        model = await resolveModel(apiKey);
+        url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+        res = await fetch(url, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -247,38 +299,33 @@
             generationConfig: { responseMimeType: 'application/json' }
           })
         });
-
-        if (!res.ok) {
-          const errBody = await res.text();
-          lastError = `${model} -> HTTP ${res.status}: ${errBody.slice(0, 140)}`;
-          if (res.status === 404) continue;
-          throw new Error(lastError);
-        }
-
-        const data = await res.json();
-        const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-
-        let parsed;
-        try {
-          parsed = JSON.parse(raw);
-        } catch {
-          parsed = { emotion: 'idle', reply: raw || 'لم أفهم الرد جيدًا.' };
-        }
-
-        userInput.value = '';
-        setMood(parsed.emotion || 'happy', `جاهز (${model})`);
-        replyBox.textContent = parsed.reply;
-        speak(parsed.reply);
-
-        setTimeout(() => setMood('idle', 'جاهز'), 4500);
-        return;
-      } catch (err) {
-        lastError = err?.message || String(err);
       }
-    }
 
-    setMood('alert', 'خطأ 404');
-    replyBox.textContent = 'سبب الخطأ: ' + lastError;
+      if (!res.ok) {
+        const errBody = await res.text();
+        throw new Error(`${model} -> HTTP ${res.status}: ${errBody.slice(0, 150)}`);
+      }
+
+      const data = await res.json();
+      const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+
+      let parsed;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        parsed = { emotion: 'idle', reply: raw || 'لم أفهم الرد جيدًا.' };
+      }
+
+      userInput.value = '';
+      setMood(parsed.emotion || 'happy', `جاهز (${model})`);
+      replyBox.textContent = parsed.reply;
+      speak(parsed.reply);
+
+      setTimeout(() => setMood('idle', 'جاهز'), 4500);
+    } catch (err) {
+      setMood('alert', 'خطأ');
+      replyBox.textContent = 'سبب الخطأ: ' + (err?.message || err);
+    }
   }
 
   let recognition;
