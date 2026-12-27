@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>AI Desk Buddy</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body {
+    background: #0b0f19;
+    color: #fff;
+    font-family: system-ui, -apple-system, sans-serif;
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    padding: 20px;
+    overflow: hidden;
+  }
+
+  /* شريط الإعدادات العلوي */
+  .top-bar {
+    width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 13px;
+    color: #94a3b8;
+  }
+  .btn-icon {
+    background: #1e293b;
+    color: #e2e8f0;
+    border: none;
+    padding: 8px 12px;
+    border-radius: 10px;
+    font-size: 13px;
+  }
+
+  /* وجه الروبوت */
+  .face {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    flex: 1;
+    width: 100%;
+  }
+  .eyes {
+    display: flex;
+    gap: 45px;
+    margin-bottom: 35px;
+  }
+  .eye {
+    width: 72px;
+    height: 92px;
+    background: #38bdf8;
+    border-radius: 36px;
+    box-shadow: 0 0 30px rgba(56, 189, 248, 0.5);
+    transition: all 0.25s ease;
+    animation: blink 4.5s infinite;
+  }
+  @keyframes blink {
+    0%, 94%, 100% { transform: scaleY(1); }
+    97% { transform: scaleY(0.1); }
+  }
+
+  /* حالات التعبيرات */
+  .listening .eye {
+    background: #a855f7;
+    box-shadow: 0 0 35px rgba(168, 85, 247, 0.7);
+    transform: scale(1.1);
+  }
+  .thinking .eye {
+    background: #f59e0b;
+    box-shadow: 0 0 35px rgba(245, 158, 11, 0.6);
+    height: 50px;
+    transform: translateY(-10px);
+    animation: pulse 0.9s infinite alternate;
+  }
+  @keyframes pulse { from { opacity: 0.6; } to { opacity: 1; } }
+  .happy .eye {
+    background: #22c55e;
+    box-shadow: 0 0 35px rgba(34, 197, 94, 0.7);
+    height: 45px;
+    border-radius: 40px 40px 10px 10px;
+  }
+  .alert .eye {
+    background: #ef4444;
+    box-shadow: 0 0 35px rgba(239, 68, 68, 0.7);
+    transform: scaleY(0.75) rotate(8deg);
+  }
+
+  .reply-box {
+    max-width: 92%;
+    text-align: center;
+    font-size: 18px;
+    line-height: 1.5;
+    color: #e2e8f0;
+    min-height: 54px;
+    padding: 0 10px;
+  }
+
+  /* شريط التحكم السفلي */
+  .controls {
+    width: 100%;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .controls input {
+    flex: 1;
+    background: #1e293b;
+    color: #fff;
+    border: 1px solid #334155;
+    border-radius: 14px;
+    padding: 14px;
+    font-size: 15px;
+    outline: none;
+  }
+  .mic-btn, .send-btn {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    border: none;
+    font-size: 20px;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mic-btn { background: #6366f1; }
+  .mic-btn.active { background: #ef4444; }
+  .send-btn { background: #0284c7; }
+
+  /* نافذة الإعدادات */
+  .modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.8);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    z-index: 10;
+  }
+  .modal-card {
+    background: #1e293b;
+    padding: 20px;
+    border-radius: 16px;
+    width: 100%;
+    max-width: 360px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .modal-card input {
+    padding: 12px;
+    border-radius: 10px;
+    border: 1px solid #475569;
+    background: #0f172a;
+    color: #fff;
+    direction: ltr;
+  }
+  .modal-card button {
+    padding: 12px;
+    border-radius: 10px;
+    border: none;
+    background: #0284c7;
+    color: #fff;
+    font-weight: bold;
+  }
+</style>
+</head>
+<body>
+
+<div class="top-bar">
+  <span id="statusText">جاهز</span>
+  <button class="btn-icon" onclick="openSettings()">⚙️ مفتاح API</button>
+</div>
+
+<div class="face idle" id="face">
+  <div class="eyes">
+    <div class="eye"></div>
+    <div class="eye"></div>
+  </div>
+  <div class="reply-box" id="replyBox">مرحبًا! اضغط الميكروفون أو اكتب لي أي شيء.</div>
+</div>
+
+<div class="controls">
+  <button class="mic-btn" id="micBtn" onclick="toggleMic()">🎤</button>
+  <input type="text" id="userInput" placeholder="تحدث أو اكتب هنا..." onkeydown="if(event.key==='Enter') sendMsg()">
+  <button class="send-btn" onclick="sendMsg()">➤</button>
+</div>
+
+<div class="modal" id="settingsModal">
+  <div class="modal-card">
+    <h3>إعداد مفتاح Gemini API</h3>
+    <input type="password" id="apiKeyInput" placeholder="AIzaSy...">
+    <button onclick="saveKey()">حفظ وإغلاق</button>
+  </div>
+</div>
+
+<script>
+  const face = document.getElementById('face');
+  const replyBox = document.getElementById('replyBox');
+  const statusText = document.getElementById('statusText');
+  const userInput = document.getElementById('userInput');
+  const micBtn = document.getElementById('micBtn');
+  const modal = document.getElementById('settingsModal');
+  const apiKeyInput = document.getElementById('apiKeyInput');
+
+  const SYSTEM_PROMPT = `أنت رفيق مكتبي ذكي ولطيف.
+رد دائمًا باللغة العربية وباختصار شديد (جملة أو جملتين كحد أقصى).
+يجب أن يكون ردك بصيغة JSON فقط بدون أي نص إضافي أو علامات markdown:
+{"emotion":"happy|idle|thinking|alert","reply":"نص الرد"}`;
+
+  function setMood(mood, label) {
+    face.className = 'face ' + mood;
+    if (label) statusText.textContent = label;
+  }
+
+  function openSettings() {
+    apiKeyInput.value = localStorage.getItem('gemini_api_key') || '';
+    modal.style.display = 'flex';
+  }
+  function saveKey() {
+    localStorage.setItem('gemini_api_key', apiKeyInput.value.trim());
+    modal.style.display = 'none';
+    setMood('happy', 'تم حفظ المفتاح');
+    setTimeout(() => setMood('idle', 'جاهز'), 1500);
+  }
+
+  // نطق الرد بالصوت
+  function speak(text) {
+    if (!('speechSynthesis' in window)) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ar-SA';
+    u.rate = 1.0;
+    window.speechSynthesis.speak(u);
+  }
+
+  // إرسال الرسالة مع تعافٍ تلقائي من الأخطاء (Retry + Fallback)
+  async function sendMsg(retryCount = 0) {
+    const text = userInput.value.trim();
+    if (!text) return;
+
+    const apiKey = localStorage.getItem('gemini_api_key');
+    if (!apiKey) {
+      openSettings();
+      return;
+    }
+
+    if (retryCount === 0) {
+      setMood('thinking', 'أفكر...');
+      replyBox.textContent = '...';
+    }
+
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          system_instruction: { parts: [{ text: SYSTEM_PROMPT }] },
+          contents: [{ parts: [{ text }] }],
+          generationConfig: { responseMimeType: "application/json" }
+        })
+      });
+
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+      
+      let parsed;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        // تعافٍ تلقائي إذا لم يرجع JSON صافيًا
+        parsed = { emotion: 'idle', reply: raw || 'لم أفهم الرد جيدًا.' };
+      }
+
+      userInput.value = '';
+      setMood(parsed.emotion || 'happy', 'جاهز');
+      replyBox.textContent = parsed.reply;
+      speak(parsed.reply);
+
+      setTimeout(() => setMood('idle', 'جاهز'), 4500);
+    } catch (err) {
+      if (retryCount < 1) {
+        statusText.textContent = 'إعادة محاولة تلقائية...';
+        setTimeout(() => sendMsg(retryCount + 1), 1500);
+      } else {
+        setMood('alert', 'خلل مؤقت');
+        replyBox.textContent = 'تعذر الاتصال. تحقق من الإنترنت أو مفتاح API.';
+        setTimeout(() => setMood('idle', 'جاهز'), 4000);
+      }
+    }
+  }
+
+  // الميكروفون (تحويل الكلام إلى نص)
+  let recognition;
+  if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    recognition = new SR();
+    recognition.lang = 'ar-SA';
+    recognition.interimResults = false;
+
+    recognition.onstart = () => {
+      micBtn.classList.add('active');
+      setMood('listening', 'أستمع لك...');
+    };
+    recognition.onresult = (e) => {
+      const transcript = e.results[0][0].transcript;
+      userInput.value = transcript;
+      sendMsg();
+    };
+    recognition.onerror = () => {
+      setMood('alert', 'تعذر التقاط الصوت');
+      setTimeout(() => setMood('idle', 'جاهز'), 2000);
+    };
+    recognition.onend = () => micBtn.classList.remove('active');
+  }
+
+  function toggleMic() {
+    if (!recognition) {
+      alert('متصفحك لا يدعم الميكروفون هنا. جرّب فتحه عبر HTTPS أو استخدام Chrome.');
+      return;
+    }
+    recognition.start();
+  }
+</script>
+</body>
+</html>
